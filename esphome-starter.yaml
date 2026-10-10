@@ -11,6 +11,9 @@ esp32:
   framework:
     type: esp-idf
 
+packages:
+  calendar: !include packages/calendar_sensor.yaml    
+
 logger:
 
 api:
