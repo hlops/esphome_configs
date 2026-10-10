@@ -12,7 +12,7 @@ esp32:
     type: esp-idf
 
 packages:
-  calendar: !include packages/calendar_sensor.yaml    
+  calendar: !include ../packages/calendar_sensor.yaml    
 
 logger:
 
