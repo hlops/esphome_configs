@@ -10,6 +10,26 @@ esp32:
   framework:
     type: esp-idf
 
+external_components:
+  - source: github://samperk1/esphome-crowpanel-579
+    components: [crowpanel_579]
+
+# Настройка SPI (стандартные пины для CrowPanel)
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+
+# Настройка дисплея
+display:
+  - platform: crowpanel_579
+    id: my_display
+    cs_pin: GPIO45
+    dc_pin: GPIO46
+    reset_pin: GPIO47
+    busy_pin:
+      number: GPIO48
+      inverted: true    
+
 logger:
 
 api:
@@ -18,6 +38,7 @@ api:
 
 ota:
   - platform: esphome
+    password: !secret crowpanel_579__ota_password
 
 wifi:
   ssid: !secret wifi_ssid
