@@ -2,7 +2,8 @@ esphome:
   name: pyrometer-debug-s3
 
 ota:
-  - platform: esphome  
+  - platform: esphome
+    password: !secret pyrometer_debug_s3__ota_password
 
 esp32:
   board: esp32-s3-devkitc-1
