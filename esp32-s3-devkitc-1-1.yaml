@@ -1,6 +1,9 @@
 esphome:
   name: pyrometer-debug-s3
 
+ota:
+  - platform: esphome  
+
 esp32:
   board: esp32-s3-devkitc-1
   framework:
