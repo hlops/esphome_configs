@@ -18,39 +18,136 @@ i2c:
   scl: GPIO9
   scan: true
 
+substitutions:
+  boil_temp: "96.5" # Укажите вашу эмпирическую температуру закипания в градусах Цельсия
+
+# Глобальные переменные для хранения истории температур (окно 15 секунд)
+globals:
+  - id: temp_history
+    type: std::vector<float>
+    restore_value: no
+  - id: predicted_seconds
+    type: float
+    restore_value: no
+    initial_value: '-1.0' # -1 означает, что нагрев еще не начался или расчет невозможен
+
 sensor:
   - platform: mlx90614
     object:
-      name: "Test Coffee Temp"
+      name: "Coffee Temperature"
       id: coffee_temp
-    update_interval: 0.5s
+      # Сглаживаем мелкие скачки от пара (берем среднее из 5 замеров)
+      filters:
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+    update_interval: 0.5s # Опрос 2 раза в секунду
 
-  - platform: rotary_encoder
-    name: "Test Encoder"
-    pin_a: GPIO4
-    pin_b: GPIO5
-    id: my_encoder
+# Сенсор для передачи оставшегося времени в Home Assistant
+  - platform: template
+    name: "Time to Boil"
+    id: time_to_boil_sensor
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    lambda: |-
+      if (id(predicted_seconds) >= 0) {
+        return id(predicted_seconds);
+      }
+      return NAN;
+    update_interval: 1s
 
-binary_sensor:
-  - platform: gpio
-    pin: { number: GPIO6, mode: INPUT_PULLUP, inverted: true }
-    name: "Btn Push"
-  - platform: gpio
-    pin: { number: GPIO7, mode: INPUT_PULLUP, inverted: true }
-    name: "Btn Back"
-  - platform: gpio
-    pin: { number: GPIO15, mode: INPUT_PULLUP, inverted: true }
-    name: "Btn Confirm"
+# 2. АЛГОРИТМ РАСЧЕТА ВРЕМЕНИ (выполняется каждую секунду)
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          float current_t = id(coffee_temp).state;
+          float target_t = ${boil_temp};
 
+          // Если датчик еще не готов, ничего не делаем
+          if (isnan(current_t)) return;
+
+          // Если вода уже достигла температуры закипания
+          if (current_t >= target_t) {
+            id(predicted_seconds) = 0.0;
+            return;
+          }
+
+          // Добавляем текущую температуру в историю (храним последние 15 секунд)
+          auto &hist = id(temp_history);
+          hist.push_back(current_t);
+          if (hist.size() > 15) {
+            hist.erase(hist.begin());
+          }
+
+          // Ждем накопления хотя бы 5 секунд данных для точности
+          if (hist.size() < 5) {
+            id(predicted_seconds) = -1.0;
+            return;
+          }
+
+          // Линейная регрессия (метод наименьших квадратов) для поиска скорости нагрева (градус/сек)
+          int n = hist.size();
+          float sum_x = 0, sum_y = 0, sum_xy = 0, sum_x2 = 0;
+          for (int i = 0; i < n; i++) {
+            sum_x += i;
+            sum_y += hist[i];
+            sum_xy += i * hist[i];
+            sum_x2 += i * i;
+          }
+
+          float denominator = (n * sum_x2 - sum_x * sum_x);
+          if (denominator == 0) return;
+
+          // slope (наклон) — это точная скорость роста температуры в градусах за 1 секунду
+          float slope = (n * sum_xy - sum_x * sum_y) / denominator;
+
+          // Если вода греется быстрее чем на 0.05°C в секунду (3°C в минуту)
+          if (slope > 0.05) {
+            float rem_sec = (target_t - current_t) / slope;
+            // Ограничим разумный максимум (например, не более 30 минут = 1800 сек)
+            if (rem_sec > 1800) rem_sec = 1800;
+            id(predicted_seconds) = rem_sec;
+          } else {
+            // Вода остывает или стоит на месте
+            id(predicted_seconds) = -1.0;
+          }
+
+# 3. ШРИФТЫ И ВЫВОД НА ЭКРАН 1.3"
 font:
   - file: "gfonts://Roboto"
-    id: font_main
+    id: font_large
+    size: 26
+  - file: "gfonts://Roboto"
+    id: font_medium
     size: 16
+  - file: "gfonts://Roboto"
+    id: font_small
+    size: 12
 
 display:
   - platform: ssd1306_i2c
     model: "SH1106 128X64"
     address: 0x3C
     lambda: |-
-      it.printf(0, 0, id(font_main), "Temp: %.1f C", id(coffee_temp).state);
-      it.printf(0, 25, id(font_main), "Enc: %.0f", id(my_encoder).state);
+      // Верхняя строка: текущая температура крупно
+      if (id(coffee_temp).has_state()) {
+        it.printf(0, 0, id(font_large), "%.1f °C", id(coffee_temp).state);
+      } else {
+        it.print(0, 0, id(font_medium), "Ожидание...");
+      }
+
+      // Разделительная линия
+      it.line(0, 32, 128, 32);
+
+      // Нижняя строка: оставшееся время до закипания
+      float sec = id(predicted_seconds);
+      if (sec == 0.0) {
+        it.print(0, 38, id(font_medium), "ЗАКИПЕЛО!");
+      } else if (sec > 0) {
+        int mins = (int)sec / 60;
+        int secs = (int)sec % 60;
+        it.printf(0, 38, id(font_medium), "До кип: %02d:%02d", mins, secs);
+      } else {
+        it.print(0, 38, id(font_small), "Нет нагрева...");
+      }
