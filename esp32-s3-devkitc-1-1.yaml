@@ -1,30 +1,56 @@
-# Board: ESP32-S3 DevKitC-1 (Espressif)
-# Definition: definitions/boards/esp32-s3-devkitc-1/manifest.yaml
-
 esphome:
-  name: esp32-s3-devkitc-1-1
-  friendly_name: ESP32-S3 DevKitC-1 №1
+  name: pyrometer-debug-s3
 
 esp32:
-  variant: esp32s3
-  flash_size: 8MB
+  board: esp32-s3-devkitc-1
   framework:
     type: esp-idf
 
-logger:
+wifi:
+  ssid: "Ваш_WiFi"
+  password: "Ваш_Пароль"
 
 api:
-  encryption:
-    key: "REDACTED_SECRET"
+logger:
 
-ota:
-  - platform: esphome
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+  scan: true
 
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  ap:
-    ssid: ESP32-S3 DevKit Fallback Hotspot
-    password: "REDACTED_SECRET"
+sensor:
+  - platform: mlx90614
+    object:
+      name: "Test Coffee Temp"
+      id: coffee_temp
+    update_interval: 0.5s
 
-captive_portal:
+  - platform: rotary_encoder
+    name: "Test Encoder"
+    pin_a: GPIO4
+    pin_b: GPIO5
+    id: my_encoder
+
+binary_sensor:
+  - platform: gpio
+    pin: { number: GPIO6, mode: INPUT_PULLUP, inverted: true }
+    name: "Btn Push"
+  - platform: gpio
+    pin: { number: GPIO7, mode: INPUT_PULLUP, inverted: true }
+    name: "Btn Back"
+  - platform: gpio
+    pin: { number: GPIO15, mode: INPUT_PULLUP, inverted: true }
+    name: "Btn Confirm"
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_main
+    size: 16
+
+display:
+  - platform: ssd1306_i2c
+    model: "SH1106 128X64"
+    address: 0x3C
+    lambda: |-
+      it.printf(0, 0, id(font_main), "Temp: %.1f C", id(coffee_temp).state);
+      it.printf(0, 25, id(font_main), "Enc: %.0f", id(my_encoder).state);
