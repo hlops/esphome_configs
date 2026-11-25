@@ -223,12 +223,15 @@ font:
   - file: "gfonts://Roboto"
     id: font_large
     size: 24
+    glyphs: '!"%()+,-./0123456789:°C '
   - file: "gfonts://Roboto"
     id: font_medium
     size: 15
+    glyphs: '!"%()+,-./0123456789:°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
   - file: "gfonts://Roboto"
     id: font_small
     size: 11
+    glyphs: '!"%()+,-./0123456789:°АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
 
 display:
   - platform: ssd1306_i2c
