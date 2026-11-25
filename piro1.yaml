@@ -4,6 +4,14 @@
 esphome:
   name: piro1
   friendly_name: Пирометр
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          // Если в памяти еще нет сохраненной температуры, ставим по умолчанию
+          if (isnan(id(target_temp)) || id(target_temp) < 40.0) {
+            id(target_temp) = ${default_boil_temp};
+          }
 
 esp32:
   variant: esp32c6
@@ -11,20 +19,258 @@ esp32:
   framework:
     type: esp-idf
 
+substitutions:
+  device_name: "coffee-pyrometer-c6"
+  friendly_name: "Кофейный пирометр Zigbee"
+  default_boil_temp: "96.5" # Начальная целевая температура закипания
+
 logger:
+  level: INFO
+  
+# Включаем Zigbee вместо Wi-Fi (режим конечного устройства на батарейке)
+zigbee:
+  id: coffee_zb
+  router: false
 
-api:
-  encryption:
-    key: "REDACTED_SECRET"
+# Глобальные переменные для расчетов и интерфейса
+globals:
+  - id: temp_history
+    type: std::vector<float>
+    restore_value: no
+  - id: predicted_seconds
+    type: float
+    restore_value: no
+    initial_value: '-1.0'
+  - id: target_temp
+    type: float
+    restore_value: yes # Сохраняем настроенную энкодером температуру в Flash
+    initial_value: '96.5'
 
-ota:
-  - platform: esphome
+# Шина I2C: D4 (GPIO22) = SDA, D5 (GPIO23) = SCL
+i2c:
+  sda: GPIO22
+  scl: GPIO23
+  scan: true
 
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  ap:
-    ssid: Пирометр Fallback Hotspot
-    password: "REDACTED_SECRET"
+# Датчики: ИК-термометр, батарея, энкодер и время до закипания
+sensor:
+  # 1. Инфракрасный датчик температуры (GY-906-BCC)
+  - platform: mlx90614
+    object:
+      name: "Coffee Temperature"
+      id: coffee_temp
+      filters:
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+    ambient:
+      name: "Ambient Temperature"
+    update_interval: 0.5s
 
-captive_portal:
+  # 2. Напряжение аккумулятора на пине D0 (GPIO0) через делитель 200кОм + 200кОм
+  - platform: adc
+    pin: GPIO0
+    name: "Battery Voltage"
+    id: battery_voltage
+    attenuation: 12db
+    update_interval: 60s
+    filters:
+      - multiply: 2.0
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+
+  # 3. Процент заряда батареи (передается в Zigbee2MQTT)
+  - platform: copy
+    source_id: battery_voltage
+    name: "Battery Level"
+    id: battery_percent
+    unit_of_measurement: "%"
+    device_class: battery
+    accuracy_decimals: 0
+    filters:
+      - calibrate_linear:
+          - 3.20 -> 0.0
+          - 3.50 -> 15.0
+          - 3.70 -> 50.0
+          - 3.95 -> 80.0
+          - 4.20 -> 100.0
+      - clamp:
+          min_value: 0
+          max_value: 100
+
+  # 4. Энкодер на пинах D6 (GPIO16) и D7 (GPIO17) — регулировка целевой температуры
+  - platform: rotary_encoder
+    name: "Target Temp Encoder"
+    id: my_encoder
+    pin_a: GPIO16
+    pin_b: GPIO17
+    resolution: 2
+    on_clockwise:
+      - lambda: |-
+          id(target_temp) += 0.5;
+          if (id(target_temp) > 100.0) id(target_temp) = 100.0;
+    on_anticlockwise:
+      - lambda: |-
+          id(target_temp) -= 0.5;
+          if (id(target_temp) < 40.0) id(target_temp) = 40.0;
+
+  # 5. Расчетное время до закипания в секундах (передается в Zigbee2MQTT)
+  - platform: template
+    name: "Time to Boil"
+    id: time_to_boil_sensor
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    lambda: |-
+      if (id(predicted_seconds) >= 0) return id(predicted_seconds);
+      return NAN;
+    update_interval: 1s
+
+# Кнопки управления
+binary_sensor:
+  # Кнопка энкодера на D1 (GPIO1): пробуждение из сна + сброс истории замеров
+  - platform: gpio
+    pin:
+      number: GPIO1
+      mode: INPUT_PULLUP
+      inverted: true
+      allow_other_uses: true
+    name: "Encoder Push"
+    on_press:
+      - deep_sleep.prevent: sleep_timer
+      - lambda: |-
+          id(temp_history).clear();
+          id(predicted_seconds) = -1.0;
+
+  # Кнопка CONFIRM на D2 (GPIO2): короткое нажатие — сброс таймера сна, долгое — принудительный сон
+  - platform: gpio
+    pin:
+      number: GPIO2
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Confirm Button"
+    on_multi_click:
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.1s
+        then:
+          - deep_sleep.prevent: sleep_timer
+      - timing:
+          - ON for at least 1.2s
+        then:
+          - script.execute: go_to_sleep_script
+
+# Алгоритм предсказания времени до закипания
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          float current_t = id(coffee_temp).state;
+          float target_t = id(target_temp);
+
+          if (isnan(current_t)) return;
+
+          // Проверка достижения целевой температуры
+          if (current_t >= target_t) {
+            id(predicted_seconds) = 0.0;
+            return;
+          }
+
+          auto &hist = id(temp_history);
+          hist.push_back(current_t);
+          if (hist.size() > 15) {
+            hist.erase(hist.begin());
+          }
+
+          if (hist.size() < 5) {
+            id(predicted_seconds) = -1.0;
+            return;
+          }
+
+          int n = hist.size();
+          float sum_x = 0, sum_y = 0, sum_xy = 0, sum_x2 = 0;
+          for (int i = 0; i < n; i++) {
+            sum_x += i;
+            sum_y += hist[i];
+            sum_xy += i * hist[i];
+            sum_x2 += i * i;
+          }
+
+          float denominator = (n * sum_x2 - sum_x * sum_x);
+          if (denominator == 0) return;
+
+          float slope = (n * sum_xy - sum_x * sum_y) / denominator;
+
+          if (slope > 0.05) {
+            float rem_sec = (target_t - current_t) / slope;
+            if (rem_sec > 1800) rem_sec = 1800;
+            id(predicted_seconds) = rem_sec;
+          } else {
+            id(predicted_seconds) = -1.0;
+          }
+
+# Скрипт корректного выключения экрана перед уходом в глубокий сон
+script:
+  - id: go_to_sleep_script
+    then:
+      - lambda: |-
+          id(oled_display).turn_off(); // Гасим экран перед сном для экономии батареи
+      - delay: 200ms
+      - deep_sleep.enter: sleep_timer
+
+# Шрифты и интерфейс экрана 1.3" SH1106
+font:
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 24
+  - file: "gfonts://Roboto"
+    id: font_medium
+    size: 15
+  - file: "gfonts://Roboto"
+    id: font_small
+    size: 11
+
+display:
+  - platform: ssd1306_i2c
+    id: oled_display
+    model: "SH1106 128X64"
+    address: 0x3C
+    lambda: |-
+      // Верхняя строка: целевая температура и процент заряда батареи
+      it.printf(0, 0, id(font_small), "Цель: %.1f°", id(target_temp));
+      if (id(battery_percent).has_state()) {
+        it.printf(90, 0, id(font_small), "%.0f%%", id(battery_percent).state);
+      }
+
+      // Центр: текущая температура крупно
+      if (id(coffee_temp).has_state()) {
+        it.printf(0, 14, id(font_large), "%.1f °C", id(coffee_temp).state);
+      } else {
+        it.print(0, 18, id(font_medium), "Ожидание...");
+      }
+
+      it.line(0, 42, 128, 42);
+
+      // Низ: таймер обратного отсчета до закипания
+      float sec = id(predicted_seconds);
+      if (sec == 0.0) {
+        it.print(0, 46, id(font_medium), "ГОТОВО! (%.1f°)", id(target_temp));
+      } else if (sec > 0) {
+        int mins = (int)sec / 60;
+        int secs = (int)sec % 60;
+        it.printf(0, 46, id(font_medium), "Осталось: %02d:%02d", mins, secs);
+      } else {
+        it.print(0, 48, id(font_small), "Наведите на нагрев...");
+      }
+
+# Энергосбережение: автоматический уход в глубокий сон через 2 минуты бездействия
+deep_sleep:
+  id: sleep_timer
+  run_duration: 120s
+  wakeup_pin:
+    number: GPIO1 # Пробуждение при нажатии на кнопку энкодера (D1)
+    inverted: true
+    allow_other_uses: true
+    mode:
+      input: true
+      pullup: true
