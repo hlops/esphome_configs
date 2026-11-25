@@ -254,7 +254,7 @@ display:
       // Низ: таймер обратного отсчета до закипания
       float sec = id(predicted_seconds);
       if (sec == 0.0) {
-        it.print(0, 46, id(font_medium), "ГОТОВО! (%.1f°)", id(target_temp));
+        it.printf(0, 46, id(font_medium), "ГОТОВО! (%.1f°)", id(target_temp));
       } else if (sec > 0) {
         int mins = (int)sec / 60;
         int secs = (int)sec % 60;
