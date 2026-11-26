@@ -51,6 +51,7 @@ i2c:
   sda: GPIO22
   scl: GPIO23
   scan: true
+  frequency: 100kHz
 
 # Датчики: ИК-термометр, батарея, энкодер и время до закипания
 sensor:
