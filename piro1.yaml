@@ -41,10 +41,14 @@ globals:
     type: float
     restore_value: no
     initial_value: '-1.0'
+  - id: last_valid_slope
+    type: float
+    restore_value: no
+    initial_value: '0.0'
   - id: target_temp
     type: float
-    restore_value: yes # Сохраняем настроенную энкодером температуру в Flash
-    initial_value: '96.5'
+    restore_value: yes
+    initial_value: '93.5'
 
 # Шина I2C: D4 (GPIO22) = SDA, D5 (GPIO23) = SCL
 i2c:
@@ -53,6 +57,40 @@ i2c:
   scan: true
   frequency: 100kHz
 
+# 1. Шина I2S для усилителя MAX98357A
+i2s_audio:
+  - id: i2s_bus
+    i2s_bclk_pin: GPIO19
+    i2s_lrclk_pin: GPIO20
+
+# 2. Объявление самого динамика
+speaker:
+  - platform: i2s_audio
+    id: external_speaker
+    dac_type: external
+    i2s_audio_id: i2s_bus
+    i2s_dout_pin: GPIO18
+
+audio_file:
+  - id: sound_10sec
+    file: "10sec_warning.wav"
+
+# Источник медиа (связывает audio_file с медиаплеером)
+media_source:
+  - platform: audio_file
+    id: file_source
+
+# Медиаплеер (платформа speaker_source с каналом оповещений)
+media_player:
+  - platform: speaker_source
+    id: pyrometer_speaker
+    name: "Pyrometer Speaker"
+    announcement_pipeline:
+      speaker: external_speaker
+      num_channels: 1
+      sample_rate: 16000
+      sources:
+        - file_source
 # Датчики: ИК-термометр, батарея, энкодер и время до закипания
 sensor:
   # 1. Инфракрасный датчик температуры (GY-906-BCC)
@@ -168,15 +206,21 @@ interval:
       - lambda: |-
           float current_t = id(coffee_temp).state;
           float target_t = id(target_temp);
+          float prev_sec = id(predicted_seconds); // Запоминаем значение с прошлой секунды
 
           if (isnan(current_t)) return;
 
-          // Проверка достижения целевой температуры
+          // 1. Если температура уже достигла цели
           if (current_t >= target_t) {
             id(predicted_seconds) = 0.0;
+            // На случай, если нагрев был настолько резким, что мы перескочили порог 10с
+            if (prev_sec > 10.0) {
+              id(play_10sec_script).execute();
+            }
             return;
           }
 
+          // Обновляем историю температур (15 точек)
           auto &hist = id(temp_history);
           hist.push_back(current_t);
           if (hist.size() > 15) {
@@ -185,9 +229,11 @@ interval:
 
           if (hist.size() < 5) {
             id(predicted_seconds) = -1.0;
+            id(last_valid_slope) = 0.0;
             return;
           }
 
+          // 2. Считаем скорость нагрева (метод наименьших квадратов)
           int n = hist.size();
           float sum_x = 0, sum_y = 0, sum_xy = 0, sum_x2 = 0;
           for (int i = 0; i < n; i++) {
@@ -199,23 +245,57 @@ interval:
 
           float denominator = (n * sum_x2 - sum_x * sum_x);
           if (denominator == 0) return;
+          float raw_slope = (n * sum_xy - sum_x * sum_y) / denominator;
 
-          float slope = (n * sum_xy - sum_x * sum_y) / denominator;
-
-          if (slope > 0.05) {
-            float rem_sec = (target_t - current_t) / slope;
-            if (rem_sec > 1800) rem_sec = 1800;
-            id(predicted_seconds) = rem_sec;
-          } else {
-            id(predicted_seconds) = -1.0;
+          // 3. Защита финиша: на последних 3.5°C до цели пена и пар искажают скорость,
+          // поэтому мы используем сохраненную крейсерскую скорость нагрева
+          float active_slope = raw_slope;
+          if ((target_t - current_t) <= 3.5 && id(last_valid_slope) > 0.08) {
+            active_slope = id(last_valid_slope);
+          } else if (raw_slope > 0.05) {
+            id(last_valid_slope) = raw_slope; // Обновляем крейсерскую скорость, пока идем ровно
           }
 
-# Скрипт корректного выключения экрана перед уходом в глубокий сон
+          // 4. Расчет и сглаживание оставшегося времени
+          if (active_slope > 0.05) {
+            float raw_sec = (target_t - current_t) / active_slope;
+            if (raw_sec > 1800) raw_sec = 1800;
+
+            float smooth_sec = raw_sec;
+            if (prev_sec > 0.0) {
+              // Экспоненциальное сглаживание (EMA): 75% веса старого значения, 25% нового
+              // Плюс не даем таймеру сильно отскакивать назад на финише
+              smooth_sec = prev_sec * 0.75 + raw_sec * 0.25;
+              if (smooth_sec < 20.0 && smooth_sec > prev_sec) {
+                smooth_sec = prev_sec - 0.8; // Плавный доводчик на последних 20 секундах
+              }
+            }
+
+            id(predicted_seconds) = smooth_sec;
+
+            // 5. Триггер звука: срабатывает ровно в момент пересечения отметки 10.0 секунд
+            if (prev_sec > 10.0 && smooth_sec <= 10.0) {
+              id(play_10sec_script).execute();
+            }
+          } else {
+            id(predicted_seconds) = -1.0;
+            id(last_valid_slope) = 0.0;
+          }
+          
 script:
+  # Скрипт проигрывания предупреждения за 10 секунд
+  - id: play_10sec_script
+    then:
+      - media_player.play_media:
+          id: pyrometer_speaker
+          media_url: "audio-file://sound_10sec"
+          announcement: true
+
+  # Скрипт корректного выключения экрана перед сном
   - id: go_to_sleep_script
     then:
       - lambda: |-
-          id(oled_display).turn_off(); // Гасим экран перед сном для экономии батареи
+          id(oled_display).turn_off();
       - delay: 200ms
       - deep_sleep.enter: sleep_timer
 
