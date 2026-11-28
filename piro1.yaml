@@ -182,7 +182,7 @@ binary_sensor:
           id(temp_history).clear();
           id(predicted_seconds) = -1.0;
 
-  # Кнопка CONFIRM на D2 (GPIO2): короткое нажатие — сброс таймера сна, долгое — принудительный сон
+  # Кнопка CONFIRM на D2 (GPIO2): короткое нажатие — сброс таймера сна + ТЕСТ ЗВУКА, долгое — принудительный сон
   - platform: gpio
     pin:
       number: GPIO2
@@ -195,6 +195,7 @@ binary_sensor:
           - OFF for at least 0.1s
         then:
           - deep_sleep.prevent: sleep_timer
+          - script.execute: play_10sec_script # Тестовое проигрывание файла
       - timing:
           - ON for at least 1.2s
         then:
