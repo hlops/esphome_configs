@@ -40,7 +40,6 @@ external_components:
   - source: github://ESPBoards/esphome-lvgl-crowpanel-epaper-5.79-4.2@main
     components: [crowpanel_epaper]
 
-
 # Обязательное питание E-Ink матрицы
 switch:
   - platform: gpio
