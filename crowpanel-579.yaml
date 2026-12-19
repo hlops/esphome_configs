@@ -34,7 +34,7 @@ logger:
 
 api:
   encryption:
-    key: "REDACTED_SECRET"
+    key: !secret crowpanel_579__api_key
 
 ota:
   - platform: esphome
@@ -45,6 +45,6 @@ wifi:
   password: !secret wifi_password
   ap:
     ssid: CrowPanel 5.79 Fallback Hotspot
-    password: "REDACTED_SECRET"
+    password: !secret crowpanel_579__ap_password
 
 captive_portal:
