@@ -87,7 +87,7 @@ display:
       # СТРАНИЦА 1: ПОГОДА И ВРЕМЯ
       - id: page_weather
         lambda: |-
-          it.fill(COLOR_OFF);
+          it.fill(COLOR_ON);
           // Шапка: время и индикатор страницы
           it.strftime(20, 15, id(font_title), "%H:%M", id(ha_time).now());
           it.print(330, 20, id(font_small), "[1 / 2]");
