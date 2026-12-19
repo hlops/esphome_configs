@@ -84,44 +84,54 @@ display:
     busy_pin: GPIO48
     update_interval: 60s
     pages:
-      # СТРАНИЦА 1: ПОГОДА И ВРЕМЯ
+      # СТРАНИЦА 1: ПОГОДА И ВРЕМЯ (Черный текст на белом фоне)
       - id: page_weather
         lambda: |-
-          it.fill(COLOR_ON);
-          // Шапка: время и индикатор страницы
-          it.strftime(20, 15, id(font_title), "%H:%M", id(ha_time).now());
-          it.print(330, 20, id(font_small), "[1 / 2]");
-          it.line(20, 55, 380, 55);
+          it.fill(COLOR_ON); // Белый фон
+          
+          it.strftime(20, 15, id(font_title), COLOR_OFF, "%H:%M", id(ha_time).now());
+          it.print(330, 20, id(font_small), COLOR_OFF, "[1 / 2]");
+          it.line(20, 55, 380, 55, COLOR_OFF);
 
-          // Блок погоды
-          it.print(20, 75, id(font_body), "Погода сейчас:");
+          it.print(20, 75, id(font_body), COLOR_OFF, "Погода сейчас:");
           if (!isnan(id(ha_weather_temp).state)) {
-            it.printf(20, 115, id(font_huge), "%.1f °C", id(ha_weather_temp).state);
+            it.printf(20, 115, id(font_huge), COLOR_OFF, "%.1f °C", id(ha_weather_temp).state);
           } else {
-            it.print(20, 115, id(font_huge), "-- °C");
+            it.print(20, 115, id(font_huge), COLOR_OFF, "-- °C");
           }
-          it.printf(20, 190, id(font_body), "Состояние: %s", id(ha_weather_state).state.c_str());
+          it.printf(20, 190, id(font_body), COLOR_OFF, "Состояние: %s", id(ha_weather_state).state.c_str());
 
-          // Подсказка внизу
-          it.line(20, 260, 380, 260);
-          it.print(20, 270, id(font_small), "Колесико: сменить экран");
+          it.line(20, 260, 380, 260, COLOR_OFF);
+          it.print(20, 270, id(font_small), COLOR_OFF, "Колесико: сменить экран");
 
-      # СТРАНИЦА 2: КАЛЕНДАРЬ
+      # СТРАНИЦА 2: КАЛЕНДАРЬ (Черный текст на белом фоне)
       - id: page_calendar
         lambda: |-
-          it.fill(COLOR_OFF);
-          // Шапка: дата и индикатор страницы
-          it.strftime(20, 15, id(font_title), "%d.%m.%Y", id(ha_time).now());
-          it.print(330, 20, id(font_small), "[2 / 2]");
-          it.line(20, 55, 380, 55);
+          it.fill(COLOR_ON); // Белый фон
+          
+          it.strftime(20, 15, id(font_title), COLOR_OFF, "%d.%m.%Y", id(ha_time).now());
+          it.print(330, 20, id(font_small), COLOR_OFF, "[2 / 2]");
+          it.line(20, 55, 380, 55, COLOR_OFF);
 
-          // События календаря
-          it.print(20, 70, id(font_body), "События на сегодня:");
-          it.printf(20, 105, id(font_body), "%s", id(ha_calendar_text).state.c_str());
+          it.print(20, 70, id(font_body), COLOR_OFF, "События на сегодня:");
 
-          // Подсказка внизу
-          it.line(20, 260, 380, 260);
-          it.print(20, 270, id(font_small), "Колесико: сменить экран");
+          std::string text = id(ha_calendar_text).state;
+          int y = 105;
+          size_t pos = 0;
+          while ((pos = text.find('\n')) != std::string::npos) {
+            std::string line = text.substr(0, pos);
+            if (!line.empty()) {
+              it.print(20, y, id(font_body), COLOR_OFF, line.c_str());
+              y += 28;
+            }
+            text.erase(0, pos + 1);
+          }
+          if (!text.empty()) {
+            it.print(20, y, id(font_body), COLOR_OFF, text.c_str());
+          }
+
+          it.line(20, 260, 380, 260, COLOR_OFF);
+          it.print(20, 270, id(font_small), COLOR_OFF, "Колесико: сменить экран");
 
 # Управление страницами боковым колесиком и кнопками
 binary_sensor:
