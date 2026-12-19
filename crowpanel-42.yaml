@@ -4,10 +4,15 @@
 esphome:
   name: crowpanel-42
   friendly_name: CrowPanel-4.2
+  on_boot:
+    priority: 600
+    then:
+      - switch.turn_on: epd_power
+      - delay: 500ms
 
 esp32:
+  board: esp32-s3-devkitc-1
   variant: esp32s3
-  flash_size: 8MB
   framework:
     type: esp-idf
 
@@ -28,3 +33,65 @@ wifi:
     password: "REDACTED_SECRET"
 
 captive_portal:
+
+# Подключаем готовый компонент с поддержкой V1.0, V1.2 и частичного обновления
+external_components:
+  - source: github://ESPBoards/esphome-lvgl-crowpanel-epaper-5.79-4.2@main
+    components: [crowpanel_epaper]
+
+
+# Обязательное питание E-Ink матрицы
+switch:
+  - platform: gpio
+    pin: GPIO7
+    id: epd_power
+    restore_mode: ALWAYS_ON
+    internal: true
+
+# Дисплей 4.2" (400x300)
+display:
+  - platform: crowpanel_epaper
+    id: epaper_display
+    # Укажите "4.20in" для V1.0 или "4.20in-v1.2" для ревизии V1.2
+    model: "4.20in-v1.2"
+    clk_pin: GPIO12
+    mosi_pin: GPIO11
+    cs_pin: GPIO45
+    dc_pin: GPIO46
+    reset_pin: GPIO47
+    busy_pin: GPIO48
+    update_interval: 60s
+    lambda: |-
+      it.fill(COLOR_OFF);
+      it.print(20, 20, id(font_title), "Home Assistant Ready");
+      it.line(20, 55, 380, 55);
+      it.printf(20, 75, id(font_body), "Wi-Fi: %s", id(wifi_status).state ? "OK" : "Offline");
+
+# Кнопки и боковое колесико (сразу появятся как сенсоры в Home Assistant)
+binary_sensor:
+  - platform: status
+    id: wifi_status
+    name: "Status"
+  - platform: gpio
+    pin: { number: GPIO2, mode: INPUT_PULLUP, inverted: true }
+    name: "Button Exit"
+  - platform: gpio
+    pin: { number: GPIO1, mode: INPUT_PULLUP, inverted: true }
+    name: "Button Menu"
+  - platform: gpio
+    pin: { number: GPIO5, mode: INPUT_PULLUP, inverted: true }
+    name: "Wheel Click"
+  - platform: gpio
+    pin: { number: GPIO6, mode: INPUT_PULLUP, inverted: true }
+    name: "Wheel Up"
+  - platform: gpio
+    pin: { number: GPIO4, mode: INPUT_PULLUP, inverted: true }
+    name: "Wheel Down"
+
+font:
+  - file: "gfonts://Roboto@700"
+    id: font_title
+    size: 24
+  - file: "gfonts://Roboto"
+    id: font_body
+    size: 20
