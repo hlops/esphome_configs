@@ -4,6 +4,8 @@
 esphome:
   name: crowpanel-42
   friendly_name: CrowPanel-4.2
+  includes:
+    - crowpanel-42/calendar_page.h
   on_boot:
     priority: 600
     then:
@@ -57,18 +59,59 @@ time:
 text_sensor:
   - platform: homeassistant
     id: ha_weather_state
-    entity_id: weather.forecast_home # Замените на вашу сущность погоды
+    entity_id: weather.yandex_pogoda # Замените, если ваш entity_id отличается
     internal: true
+    on_value:
+      then:
+        - component.update: epaper_display
+
+  - platform: homeassistant
+    id: ha_calendar_header
+    entity_id: sensor.epaper_calendar_combined
+    attribute: header_date
+    internal: true
+
   - platform: homeassistant
     id: ha_calendar_text
-    entity_id: input_text.epaper_calendar # Текстовый помощник со списком дел
+    entity_id: sensor.epaper_calendar_combined
+    attribute: formatted_events
     internal: true
+    on_value:
+      then:
+        - component.update: epaper_display
 
 sensor:
   - platform: homeassistant
     id: ha_weather_temp
-    entity_id: weather.forecast_home
-    attribute: temperature
+    entity_id: sensor.yandex_pogoda_temperature
+    internal: true
+    on_value:
+      then:
+        - component.update: epaper_display
+
+  - platform: homeassistant
+    id: ha_weather_feels
+    entity_id: sensor.yandex_pogoda_feels_like_temperature
+    internal: true
+
+  - platform: homeassistant
+    id: ha_weather_min
+    entity_id: sensor.yandex_pogoda_minimal_forecast_temperature
+    internal: true
+
+  - platform: homeassistant
+    id: ha_weather_wind
+    entity_id: sensor.yandex_pogoda_wind_speed
+    internal: true
+
+  - platform: homeassistant
+    id: ha_weather_gust
+    entity_id: sensor.yandex_pogoda_wind_gust
+    internal: true
+
+  - platform: homeassistant
+    id: ha_weather_precip
+    entity_id: sensor.yandex_pogoda_precipitation_probability
     internal: true
 
 # Дисплей с двумя страницами (400x300)
@@ -84,54 +127,80 @@ display:
     busy_pin: GPIO48
     update_interval: 60s
     pages:
-      # СТРАНИЦА 1: ПОГОДА И ВРЕМЯ (Черный текст на белом фоне)
+# СТРАНИЦА 1: ПОГОДА (все доступные сенсоры Yandex Pogoda)
       - id: page_weather
         lambda: |-
-          it.fill(COLOR_ON); // Белый фон
-          
-          it.strftime(20, 15, id(font_title), COLOR_OFF, "%H:%M", id(ha_time).now());
-          it.print(330, 20, id(font_small), COLOR_OFF, "[1 / 2]");
-          it.line(20, 55, 380, 55, COLOR_OFF);
+          it.fill(COLOR_ON);
 
-          it.print(20, 75, id(font_body), COLOR_OFF, "Погода сейчас:");
+          // 1. Шапка: время, дата и номер страницы
+          it.strftime(20, 14, id(font_title), COLOR_OFF, "%H:%M", id(ha_time).now());
+          it.strftime(115, 20, id(font_small), COLOR_OFF, "%d.%m.%Y", id(ha_time).now());
+          it.print(335, 20, id(font_small), COLOR_OFF, "[1 / 3]");
+          it.line(20, 52, 380, 52, COLOR_OFF);
+
+          // 2. Главный блок: текущая температура и "Ощущается как"
           if (!isnan(id(ha_weather_temp).state)) {
-            it.printf(20, 115, id(font_huge), COLOR_OFF, "%.1f °C", id(ha_weather_temp).state);
+            it.printf(20, 68, id(font_huge), COLOR_OFF, "%.0f°", id(ha_weather_temp).state);
           } else {
-            it.print(20, 115, id(font_huge), COLOR_OFF, "-- °C");
+            it.print(20, 68, id(font_huge), COLOR_OFF, "--°");
           }
-          it.printf(20, 190, id(font_body), COLOR_OFF, "Состояние: %s", id(ha_weather_state).state.c_str());
 
-          it.line(20, 260, 380, 260, COLOR_OFF);
-          it.print(20, 270, id(font_small), COLOR_OFF, "Колесико: сменить экран");
+          if (!isnan(id(ha_weather_feels).state)) {
+            it.print(215, 76, id(font_small), COLOR_OFF, "Ощущается как:");
+            it.printf(215, 100, id(font_title), COLOR_OFF, "%.0f°C", id(ha_weather_feels).state);
+          }
 
-      # СТРАНИЦА 2: КАЛЕНДАРЬ (Черный текст на белом фоне)
+          // 3. Перевод состояния погоды на русский язык
+          std::string cond = id(ha_weather_state).state;
+          std::string cond_ru = cond;
+          if (cond == "clear-night" || cond == "sunny") cond_ru = "Ясно";
+          else if (cond == "partlycloudy") cond_ru = "Малооблачно";
+          else if (cond == "cloudy") cond_ru = "Облачно";
+          else if (cond == "overcast") cond_ru = "Пасмурно";
+          else if (cond == "rainy") cond_ru = "Дождь";
+          else if (cond == "pouring") cond_ru = "Сильный дождь";
+          else if (cond == "snowy") cond_ru = "Снег";
+          else if (cond == "snowy-rainy") cond_ru = "Дождь со снегом";
+          else if (cond == "lightning" || cond == "lightning-rainy") cond_ru = "Гроза";
+          else if (cond == "fog") cond_ru = "Туман";
+          else if (cond == "windy") cond_ru = "Ветрено";
+
+          it.printf(20, 148, id(font_body), COLOR_OFF, "%s", cond_ru.c_str());
+
+          // 4. Нижняя сетка: Минимум, Ветер (с порывами) и Вероятность осадков
+          it.line(20, 192, 380, 192, COLOR_OFF);
+
+          // Ячейка 1: Минимальный прогноз
+          it.print(20, 206, id(font_small), COLOR_OFF, "Минимум");
+          if (!isnan(id(ha_weather_min).state)) {
+            it.printf(20, 234, id(font_title), COLOR_OFF, "%.0f°C", id(ha_weather_min).state);
+          }
+
+          // Ячейка 2: Ветер и порывы (уже в м/с, делить на 3.6 больше не нужно)
+          it.print(135, 206, id(font_small), COLOR_OFF, "Ветер (порывы)");
+          if (!isnan(id(ha_weather_wind).state)) {
+            it.printf(135, 234, id(font_title), COLOR_OFF, "%.1f (%.0f) м/с", id(ha_weather_wind).state, id(ha_weather_gust).state);
+          }
+
+          // Ячейка 3: Вероятность осадков
+          it.print(295, 206, id(font_small), COLOR_OFF, "Осадки");
+          if (!isnan(id(ha_weather_precip).state)) {
+            it.printf(295, 234, id(font_title), COLOR_OFF, "%.0f%%", id(ha_weather_precip).state);
+          }
+
+      # СТРАНИЦА 2: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ А
       - id: page_calendar
         lambda: |-
-          it.fill(COLOR_ON); // Белый фон
-          
-          it.strftime(20, 15, id(font_title), COLOR_OFF, "%d.%m.%Y", id(ha_time).now());
-          it.print(330, 20, id(font_small), COLOR_OFF, "[2 / 2]");
-          it.line(20, 55, 380, 55, COLOR_OFF);
+          draw_calendar_page(it, id(font_title), id(font_small), id(font_body), COLOR_OFF,
+                             id(ha_calendar_header).state, id(ha_calendar_text).state,
+                             "А", "[2 / 3]");
 
-          it.print(20, 70, id(font_body), COLOR_OFF, "События на сегодня:");
-
-          std::string text = id(ha_calendar_text).state;
-          int y = 105;
-          size_t pos = 0;
-          while ((pos = text.find('\n')) != std::string::npos) {
-            std::string line = text.substr(0, pos);
-            if (!line.empty()) {
-              it.print(20, y, id(font_body), COLOR_OFF, line.c_str());
-              y += 28;
-            }
-            text.erase(0, pos + 1);
-          }
-          if (!text.empty()) {
-            it.print(20, y, id(font_body), COLOR_OFF, text.c_str());
-          }
-
-          it.line(20, 260, 380, 260, COLOR_OFF);
-          it.print(20, 270, id(font_small), COLOR_OFF, "Колесико: сменить экран");
+      # СТРАНИЦА 3: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ Д
+      - id: page_calendar_d
+        lambda: |-
+          draw_calendar_page(it, id(font_title), id(font_small), id(font_body), COLOR_OFF,
+                             id(ha_calendar_header).state, id(ha_calendar_text).state,
+                             "Д", "[3 / 3]");
 
 # Управление страницами боковым колесиком и кнопками
 binary_sensor:
@@ -168,34 +237,57 @@ binary_sensor:
       then:
         - component.update: epaper_display
 
-  # Кнопка Exit -> быстрый возврат на 1-й экран (Погода)
-  - platform: gpio
-    pin: { number: GPIO2, mode: INPUT_PULLUP, inverted: true }
-    name: "Button Exit"
-    on_press:
-      then:
-        - display.page.show: page_weather
-        - component.update: epaper_display
-
+# Кнопка Menu (GPIO1) -> следующий день (Завтра / +1)
   - platform: gpio
     pin: { number: GPIO1, mode: INPUT_PULLUP, inverted: true }
     name: "Button Menu"
+    on_press:
+      then:
+        - display.page.show: page_calendar
+        - homeassistant.action:
+            action: input_number.increment
+            data:
+              entity_id: input_number.epaper_calendar_offset
+
+  # Кнопка Exit (GPIO2) -> короткое нажатие: предыдущий день (Вчера / -1), долгое: сброс на Сегодня
+  - platform: gpio
+    pin: { number: GPIO2, mode: INPUT_PULLUP, inverted: true }
+    name: "Button Exit"
+    on_multi_click:
+      - timing:
+          - ON for at most 700ms
+          - OFF for at least 50ms
+        then:
+          - display.page.show: page_calendar
+          - homeassistant.action:
+              action: input_number.decrement
+              data:
+                entity_id: input_number.epaper_calendar_offset
+      - timing:
+          - ON for at least 800ms
+        then:
+          - display.page.show: page_calendar
+          - homeassistant.action:
+              action: input_number.set_value
+              data:
+                entity_id: input_number.epaper_calendar_offset
+                value: "0"
 
 # Шрифты с поддержкой кириллицы (glyphs)
 font:
   - file: "gfonts://Roboto@700"
     id: font_huge
     size: 54
-    glyphs: '!"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz° '
+    glyphs: '![]"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz° '
   - file: "gfonts://Roboto@700"
     id: font_title
     size: 26
-    glyphs: '!"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
+    glyphs: '![]"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
   - file: "gfonts://Roboto"
     id: font_body
     size: 20
-    glyphs: '!"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
+    glyphs: '![]"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
   - file: "gfonts://Roboto"
     id: font_small
     size: 16
-    glyphs: '!"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
+    glyphs: '![]"%()+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя° '
