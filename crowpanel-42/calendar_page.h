@@ -133,7 +133,6 @@ template<typename Display, typename Font, typename Color>
 inline void draw_calendar_page(Display &it, Font *title_font, Font *small_font, Font *body_font, Color color,
                                const std::string &header, const std::string &raw_events,
                                const std::string &user, const char *page_label) {
-  it.fill(color);
   it.printf(20, 14, title_font, color, "%s", header.c_str());
   it.print(335, 20, small_font, color, page_label);
   it.line(20, 52, 380, 52, color);
@@ -144,11 +143,11 @@ inline void draw_calendar_page(Display &it, Font *title_font, Font *small_font, 
     return;
   }
 
-  int y = 68;
+  int y = 60;
   for (const auto &ev : events) {
     if (y > 270)
       break;
     it.printf(20, y, body_font, color, "%s  %s  %s", ev.time.c_str(), ev.room.c_str(), ev.text.c_str());
-    y += 32;
+    y += 26;
   }
 }

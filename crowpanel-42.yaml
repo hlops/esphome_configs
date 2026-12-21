@@ -188,16 +188,18 @@ display:
             it.printf(295, 234, id(font_title), COLOR_OFF, "%.0f%%", id(ha_weather_precip).state);
           }
 
-      # СТРАНИЦА 2: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ А
-      - id: page_calendar
+      # СТРАНИЦА 2: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ АЛЕСЯ
+      - id: page_calendar_a
         lambda: |-
+          it.fill(COLOR_ON);
           draw_calendar_page(it, id(font_title), id(font_small), id(font_body), COLOR_OFF,
                              id(ha_calendar_header).state, id(ha_calendar_text).state,
                              "А", "[2 / 3]");
 
-      # СТРАНИЦА 3: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ Д
+      # СТРАНИЦА 3: КАЛЕНДАРЬ ПОЛЬЗОВАТЕЛЯ ДИМА
       - id: page_calendar_d
         lambda: |-
+          it.fill(COLOR_ON);
           draw_calendar_page(it, id(font_title), id(font_small), id(font_body), COLOR_OFF,
                              id(ha_calendar_header).state, id(ha_calendar_text).state,
                              "Д", "[3 / 3]");
@@ -237,19 +239,26 @@ binary_sensor:
       then:
         - component.update: epaper_display
 
-# Кнопка Menu (GPIO1) -> следующий день (Завтра / +1)
+# Кнопка Menu (GPIO1) -> следующий день (Завтра / +1), только на страницах календаря
   - platform: gpio
     pin: { number: GPIO1, mode: INPUT_PULLUP, inverted: true }
     name: "Button Menu"
     on_press:
       then:
-        - display.page.show: page_calendar
-        - homeassistant.action:
-            action: input_number.increment
-            data:
-              entity_id: input_number.epaper_calendar_offset
+        - if:
+            condition:
+              lambda: |-
+                const auto *page = id(epaper_display).get_active_page();
+                return page == id(page_calendar_a) || page == id(page_calendar_d);
+            then:
+              - homeassistant.action:
+                  action: input_number.increment
+                  data:
+                    entity_id: input_number.epaper_calendar_offset
+              - delay: 500ms
+              - component.update: epaper_display
 
-  # Кнопка Exit (GPIO2) -> короткое нажатие: предыдущий день (Вчера / -1), долгое: сброс на Сегодня
+  # Кнопка Exit (GPIO2) -> короткое нажатие: предыдущий день (Вчера / -1), долгое: сброс на Сегодня, только на страницах календаря
   - platform: gpio
     pin: { number: GPIO2, mode: INPUT_PULLUP, inverted: true }
     name: "Button Exit"
@@ -258,20 +267,34 @@ binary_sensor:
           - ON for at most 700ms
           - OFF for at least 50ms
         then:
-          - display.page.show: page_calendar
-          - homeassistant.action:
-              action: input_number.decrement
-              data:
-                entity_id: input_number.epaper_calendar_offset
+          - if:
+              condition:
+                lambda: |-
+                  const auto *page = id(epaper_display).get_active_page();
+                  return page == id(page_calendar_a) || page == id(page_calendar_d);
+              then:
+                - homeassistant.action:
+                    action: input_number.decrement
+                    data:
+                      entity_id: input_number.epaper_calendar_offset
+                - delay: 500ms
+                - component.update: epaper_display
       - timing:
           - ON for at least 800ms
         then:
-          - display.page.show: page_calendar
-          - homeassistant.action:
-              action: input_number.set_value
-              data:
-                entity_id: input_number.epaper_calendar_offset
-                value: "0"
+          - if:
+              condition:
+                lambda: |-
+                  const auto *page = id(epaper_display).get_active_page();
+                  return page == id(page_calendar_a) || page == id(page_calendar_d);
+              then:
+                - homeassistant.action:
+                    action: input_number.set_value
+                    data:
+                      entity_id: input_number.epaper_calendar_offset
+                      value: "0"
+                - delay: 500ms
+                - component.update: epaper_display
 
 # Шрифты с поддержкой кириллицы (glyphs)
 font:
