@@ -114,6 +114,84 @@ sensor:
     entity_id: sensor.yandex_pogoda_precipitation_probability
     internal: true
 
+# Иконки состояния погоды (68x68, 1-бит ч/б, источник — Material Design Icons)
+image:
+  - platform: file
+    file: crowpanel-42/weather_icons/sunny.png
+    id: wi_sunny
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/night.png
+    id: wi_night
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/partly-cloudy.png
+    id: wi_partly_cloudy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/cloudy.png
+    id: wi_cloudy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/rainy.png
+    id: wi_rainy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/pouring.png
+    id: wi_pouring
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/snowy.png
+    id: wi_snowy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/snowy-rainy.png
+    id: wi_snowy_rainy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/lightning.png
+    id: wi_lightning
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/lightning-rainy.png
+    id: wi_lightning_rainy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/fog.png
+    id: wi_fog
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/windy.png
+    id: wi_windy
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/windy-variant.png
+    id: wi_windy_variant
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/hail.png
+    id: wi_hail
+    type: BINARY
+    transparency: opaque
+  - platform: file
+    file: crowpanel-42/weather_icons/cloudy-alert.png
+    id: wi_cloudy_alert
+    type: BINARY
+    transparency: opaque
+
 # Дисплей с двумя страницами (400x300)
 display:
   - platform: crowpanel_epaper
@@ -150,21 +228,27 @@ display:
             it.printf(215, 100, id(font_title), COLOR_OFF, "%.0f°C", id(ha_weather_feels).state);
           }
 
-          // 3. Перевод состояния погоды на русский язык
+          // 3. Значок и перевод состояния погоды на русский язык
           std::string cond = id(ha_weather_state).state;
           std::string cond_ru = cond;
-          if (cond == "clear-night" || cond == "sunny") cond_ru = "Ясно";
-          else if (cond == "partlycloudy") cond_ru = "Малооблачно";
-          else if (cond == "cloudy") cond_ru = "Облачно";
-          else if (cond == "overcast") cond_ru = "Пасмурно";
-          else if (cond == "rainy") cond_ru = "Дождь";
-          else if (cond == "pouring") cond_ru = "Сильный дождь";
-          else if (cond == "snowy") cond_ru = "Снег";
-          else if (cond == "snowy-rainy") cond_ru = "Дождь со снегом";
-          else if (cond == "lightning" || cond == "lightning-rainy") cond_ru = "Гроза";
-          else if (cond == "fog") cond_ru = "Туман";
-          else if (cond == "windy") cond_ru = "Ветрено";
+          auto *weather_icon = id(wi_cloudy_alert);
+          if (cond == "clear-night") { cond_ru = "Ясно"; weather_icon = id(wi_night); }
+          else if (cond == "sunny") { cond_ru = "Ясно"; weather_icon = id(wi_sunny); }
+          else if (cond == "partlycloudy") { cond_ru = "Малооблачно"; weather_icon = id(wi_partly_cloudy); }
+          else if (cond == "cloudy") { cond_ru = "Облачно"; weather_icon = id(wi_cloudy); }
+          else if (cond == "overcast") { cond_ru = "Пасмурно"; weather_icon = id(wi_cloudy); }
+          else if (cond == "rainy") { cond_ru = "Дождь"; weather_icon = id(wi_rainy); }
+          else if (cond == "pouring") { cond_ru = "Сильный дождь"; weather_icon = id(wi_pouring); }
+          else if (cond == "snowy") { cond_ru = "Снег"; weather_icon = id(wi_snowy); }
+          else if (cond == "snowy-rainy") { cond_ru = "Дождь со снегом"; weather_icon = id(wi_snowy_rainy); }
+          else if (cond == "lightning") { cond_ru = "Гроза"; weather_icon = id(wi_lightning); }
+          else if (cond == "lightning-rainy") { cond_ru = "Гроза"; weather_icon = id(wi_lightning_rainy); }
+          else if (cond == "fog") { cond_ru = "Туман"; weather_icon = id(wi_fog); }
+          else if (cond == "windy") { cond_ru = "Ветрено"; weather_icon = id(wi_windy); }
+          else if (cond == "windy-variant") { cond_ru = "Ветрено"; weather_icon = id(wi_windy_variant); }
+          else if (cond == "hail") { cond_ru = "Град"; weather_icon = id(wi_hail); }
 
+          it.image(140, 62, weather_icon);
           it.printf(20, 148, id(font_body), COLOR_OFF, "%s", cond_ru.c_str());
 
           // 4. Нижняя сетка: Минимум, Ветер (с порывами) и Вероятность осадков
