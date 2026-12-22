@@ -1,34 +1,30 @@
-# Board: Generic ESP32-S3 Board (Generic)
-# Definition: definitions/boards/generic-esp32s3/manifest.yaml
+# Board: ESP32-S3 DevKitC-1 (Espressif)
+# Device: CrowPanel ESP32-S3 5.79" E-Paper (792x272, dual SSD1683)
 
 esphome:
   name: crowpanel-579
   friendly_name: CrowPanel 5.79
+  includes:
+    - crowpanel-579/quotes.h
+    - crowpanel-579/nothing_messages.h
+  on_boot:
+    priority: 600
+    then:
+      - switch.turn_on: epd_power
+      - delay: 500ms
 
 esp32:
+  board: esp32-s3-devkitc-1
   variant: esp32s3
   framework:
     type: esp-idf
+    sdkconfig_options:
+      # ESP-IDF 6.1 + ESPHome 2026.12: оставляем RSA, иначе TLS-конфиг mbedtls несогласован
+      CONFIG_MBEDTLS_RSA_C: "y"
 
-external_components:
-  - source: github://samperk1/esphome-crowpanel-579
-    components: [crowpanel_579]
-
-# Настройка SPI (стандартные пины для CrowPanel)
-spi:
-  clk_pin: GPIO12
-  mosi_pin: GPIO11
-
-# Настройка дисплея
-display:
-  - platform: crowpanel_579
-    id: my_display
-    cs_pin: GPIO45
-    dc_pin: GPIO46
-    reset_pin: GPIO47
-    busy_pin:
-      number: GPIO48
-      inverted: true    
+psram:
+  mode: octal
+  speed: 80MHz
 
 logger:
 
@@ -48,3 +44,265 @@ wifi:
     password: !secret crowpanel_579__ap_password
 
 captive_portal:
+
+# Driver for CrowPanel 4.2" / 5.79" E-Paper
+external_components:
+  - source: github://ESPBoards/esphome-lvgl-crowpanel-epaper-5.79-4.2@main
+    components: [crowpanel_epaper]
+
+# GPIO 7 powers the E-Ink panel and must be HIGH before the display works
+switch:
+  - platform: gpio
+    pin: GPIO7
+    id: epd_power
+    restore_mode: ALWAYS_ON
+    internal: true
+
+# Фоновый рисунок для главной страницы (ч/б, 195x256)
+image:
+  - platform: file
+    id: cat_new_year
+    file: crowpanel-579/cat_new_year.png
+    type: RGB565
+    transparency: opaque
+
+display:
+  - platform: crowpanel_epaper
+    id: epd
+    model: "5.79in"
+    clk_pin: GPIO12
+    mosi_pin: GPIO11
+    cs_pin: GPIO45
+    dc_pin: GPIO46
+    reset_pin: GPIO47
+    busy_pin: GPIO48
+    invert_colors: true
+    full_update_every: 50
+    auto_clear_enabled: false
+    update_interval: never
+
+globals:
+  - id: last_quote_index
+    type: int
+    restore_value: no
+    initial_value: '-1'
+  - id: nothing_press_count
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+script:
+  - id: show_random_quote
+    mode: single
+    then:
+      - lambda: |-
+          size_t idx = random_uint32() % QUOTE_COUNT;
+          if (QUOTE_COUNT > 1 && (int) idx == id(last_quote_index)) {
+            idx = (idx + 1) % QUOTE_COUNT;
+          }
+          id(last_quote_index) = (int) idx;
+          const QuoteData &q = QUOTES[idx];
+          const std::string quote_str = q.quote;
+          lv_obj_t *quote_label = id(quote_text);
+          // Для очень длинных цитат используем шрифт меньшего размера
+          lv_obj_set_style_text_font(
+              quote_label,
+              quote_str.size() > 400 ? id(font_quote_long)->get_lv_font() : id(font_quote)->get_lv_font(),
+              0);
+          lv_label_set_text(quote_label, quote_str.c_str());
+          const std::string attribution = std::string("— ") + q.author + ", «" + q.source + "»";
+          lv_label_set_text(id(quote_author), attribution.c_str());
+
+  - id: show_nothing_message
+    mode: single
+    then:
+      - lambda: |-
+          const int count = id(nothing_press_count);
+          const NothingMessage *message = pick_nothing_message(count);
+          lv_obj_t *label = id(nothing_text);
+          if (message == nullptr) {
+            lv_obj_set_style_text_font(label, id(font_quote)->get_lv_font(), 0);
+            lv_label_set_text(label, "тут ничего нет");
+            return;
+          }
+          const std::string text = render_nothing_message(*message, count);
+          lv_obj_set_style_text_font(
+              label,
+              text.size() > 180 ? id(font_quote_long)->get_lv_font() : id(font_quote)->get_lv_font(),
+              0);
+          lv_label_set_text(label, text.c_str());
+
+# Верхняя кнопка MENU (GPIO2): страница «Ничего» и счётчик нажатий
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO2
+      mode: INPUT_PULLUP
+      inverted: true
+    id: btn_nothing
+    name: "Button Nothing"
+    on_press:
+      then:
+        - lambda: 'id(nothing_press_count) += 1;'
+        - script.execute: show_nothing_message
+        - lvgl.page.show: nothing_page
+
+  # Нижняя кнопка EXIT (GPIO1): главная <-> цитата, выход со страницы «Ничего»
+  - platform: gpio
+    pin:
+      number: GPIO1
+      mode: INPUT_PULLUP
+      inverted: true
+    id: btn_quotes
+    name: "Button Quotes"
+    on_press:
+      then:
+        - if:
+            condition:
+              lvgl.page.is_showing: main_page
+            then:
+              - script.execute: show_random_quote
+              - lvgl.page.show: quotes_page
+            else:
+              - lvgl.page.show: main_page
+
+  # Колесико вверх (GPIO6): на странице цитат показать другую цитату
+  - platform: gpio
+    pin:
+      number: GPIO6
+      mode: INPUT_PULLUP
+      inverted: true
+    id: wheel_up
+    name: "Wheel Up"
+    on_press:
+      then:
+        - if:
+            condition:
+              lvgl.page.is_showing: quotes_page
+            then:
+              - script.execute: show_random_quote
+
+  # Колесико вниз (GPIO4): на странице цитат показать другую цитату
+  - platform: gpio
+    pin:
+      number: GPIO4
+      mode: INPUT_PULLUP
+      inverted: true
+    id: wheel_down
+    name: "Wheel Down"
+    on_press:
+      then:
+        - if:
+            condition:
+              lvgl.page.is_showing: quotes_page
+            then:
+              - script.execute: show_random_quote
+
+# Рукописный шрифт с поддержкой кириллицы
+font:
+  - file: "gfonts://Caveat"
+    id: font_handwritten
+    size: 64
+    glyphs: '![]"%()+,-./0123456789:;=?@«»–—…°ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
+  - file: "gfonts://Caveat"
+    id: font_button_hint
+    size: 28
+    glyphs: '![]"%()+,-./0123456789:;=?@«»–—…°ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
+  - file: "gfonts://Caveat"
+    id: font_quote
+    size: 38
+    glyphs: '![]"%()+,-./0123456789:;=?@«»–—…°ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
+  - file: "gfonts://Caveat"
+    id: font_quote_long
+    size: 28
+    glyphs: '![]"%()+,-./0123456789:;=?@«»–—…°ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
+  - file: "gfonts://Caveat"
+    id: font_author
+    size: 24
+    glyphs: '![]"%()+,-./0123456789:;=?@«»–—…°ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя '
+
+lvgl:
+  displays: epd
+  buffer_size: 25%
+  color_depth: 16
+  on_draw_end:
+    component.update: epd
+  pages:
+    - id: main_page
+      bg_color: 0xFFFFFF
+      widgets:
+        # Фоновый рисунок слева
+        - image:
+            align: LEFT_MID
+            x: 8
+            src: cat_new_year
+        # Подпись верхней кнопки (справа) + стрелка вправо
+        - label:
+            align: TOP_RIGHT
+            x: -34
+            y: 8
+            text: "Ничего"
+            text_color: 0x000000
+            text_font: font_button_hint
+        - label:
+            align: TOP_RIGHT
+            x: -12
+            y: 13
+            text: "\uF054"
+            text_color: 0x000000
+            text_font: montserrat_24
+        - label:
+            align: CENTER
+            text: "С Новым годом!"
+            text_color: 0x000000
+            text_font: font_handwritten
+        # Подпись нижней кнопки (справа) + стрелка вправо
+        - label:
+            align: BOTTOM_RIGHT
+            x: -34
+            y: -8
+            text: "Цитаты"
+            text_color: 0x000000
+            text_font: font_button_hint
+        - label:
+            align: BOTTOM_RIGHT
+            x: -12
+            y: -11
+            text: "\uF054"
+            text_color: 0x000000
+            text_font: montserrat_24
+
+    - id: quotes_page
+      bg_color: 0xFFFFFF
+      widgets:
+        - label:
+            id: quote_text
+            align: CENTER
+            y: -14
+            width: 700
+            text: ""
+            text_color: 0x000000
+            text_font: font_quote
+            text_align: CENTER
+            long_mode: WRAP
+        - label:
+            id: quote_author
+            align: BOTTOM_MID
+            y: -8
+            text: ""
+            text_color: 0x000000
+            text_font: font_author
+
+    - id: nothing_page
+      bg_color: 0xFFFFFF
+      widgets:
+        - label:
+            id: nothing_text
+            align: CENTER
+            y: -14
+            width: 700
+            text: ""
+            text_color: 0x000000
+            text_font: font_quote
+            text_align: CENTER
+            long_mode: WRAP
