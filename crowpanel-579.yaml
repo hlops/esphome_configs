@@ -253,6 +253,7 @@ lvgl:
             text_font: montserrat_24
         - label:
             align: CENTER
+            x: 40
             text: "С Новым годом!"
             text_color: 0x000000
             text_font: font_handwritten
@@ -292,6 +293,21 @@ lvgl:
             text: ""
             text_color: 0x000000
             text_font: font_author
+        # Подпись нижней кнопки (справа) + стрелка вправо
+        - label:
+            align: BOTTOM_RIGHT
+            x: -34
+            y: -8
+            text: "Закрыть"
+            text_color: 0x000000
+            text_font: font_button_hint
+        - label:
+            align: BOTTOM_RIGHT
+            x: -12
+            y: -11
+            text: "\uF054"
+            text_color: 0x000000
+            text_font: montserrat_24
 
     - id: nothing_page
       bg_color: 0xFFFFFF
@@ -306,3 +322,33 @@ lvgl:
             text_font: font_quote
             text_align: CENTER
             long_mode: WRAP
+        # Подпись верхней кнопки (справа) + стрелка вправо
+        - label:
+            align: TOP_RIGHT
+            x: -34
+            y: 8
+            text: "Ничего"
+            text_color: 0x000000
+            text_font: font_button_hint
+        - label:
+            align: BOTTOM_RIGHT
+            x: -12
+            y: -11
+            text: "\uF054"
+            text_color: 0x000000
+            text_font: montserrat_24
+        # Подпись нижней кнопки (справа) + стрелка вправо
+        - label:
+            align: BOTTOM_RIGHT
+            x: -34
+            y: -8
+            text: "Закрыть"
+            text_color: 0x000000
+            text_font: font_button_hint
+        - label:
+            align: BOTTOM_RIGHT
+            x: -12
+            y: -11
+            text: "\uF054"
+            text_color: 0x000000
+            text_font: montserrat_24
